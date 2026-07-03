@@ -104,10 +104,10 @@ struct CatView: View {
                         )
                         
                         StatCard(
-                            icon: "🏆",
-                            title: "今日奖励",
-                            value: "×\(viewModel.todayRewards)",
-                            unit: "",
+                            icon: "🐟",
+                            title: "小鱼干",
+                            value: "\(viewModel.todayRewards)",
+                            unit: " 枚",
                             backgroundColor: Color(red: 0.99, green: 0.98, blue: 0.93)
                         )
                     }
@@ -802,7 +802,9 @@ class CatViewModel: ObservableObject {
     @Published var pace = "--'--\""
     @Published var heartRate = "--"
     @Published var duration = "--"
-    @Published var todayRewards = 0
+    @Published var todayRewards = 0      // 小鱼干余额（来自后端 wallet）
+    @Published var petLevel = 1
+    @Published var petSatiety: Double = 0
 
     init() {
         hk.$todaySteps
@@ -817,7 +819,6 @@ class CatViewModel: ObservableObject {
                 self.calories = v > 0 ? "\(v)" : "--"
                 let cookies = min(v / 100, 5)
                 self.cookiesEarned = cookies
-                self.todayRewards = cookies
             }
             .store(in: &cancellables)
 
@@ -836,9 +837,6 @@ class CatViewModel: ObservableObject {
             .sink { [weak self] v in self?.pace = v }
             .store(in: &cancellables)
 
-            // streakDays 暂无 HealthKit 原生支持，保留默认展示
-        streakDays = 0
-
         // 监听多个字段变化，重新计算 animationState
         hk.$todaySteps
             .combineLatest(hk.$todayHeartRate, hk.$todayExerciseMinutes)
@@ -850,6 +848,16 @@ class CatViewModel: ObservableObject {
             .receive(on: DispatchQueue.main)
             .sink { [weak self] _ in self?.updateAnimationState() }
             .store(in: &cancellables)
+
+        // 拉取后端数据
+        Task { await loadBackendData() }
+    }
+
+    func loadBackendData() async {
+        if let streak = try? await ProgressService.getStreak() { streakDays = streak.current }
+        if let wallet = try? await WalletService.getWallet()   { todayRewards = wallet.balance }
+        if let pet    = try? await PetService.getPet()         { petLevel = pet.level; petSatiety = pet.satiety }
+        await hk.syncTodayToBackend()
     }
 
     private func updateAnimationState() {

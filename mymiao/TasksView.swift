@@ -124,7 +124,7 @@ struct TasksView: View {
 
 // MARK: - 任务行
 struct TaskRow: View {
-    let task: Task
+    let task: DailyTask
     let onToggle: () -> Void
     
     var body: some View {
@@ -258,7 +258,7 @@ struct CelebrationView: View {
 }
 
 // MARK: - 任务数据模型
-struct Task: Identifiable {
+struct DailyTask: Identifiable {
     let id = UUID()
     let icon: String
     let title: String
@@ -269,12 +269,12 @@ struct Task: Identifiable {
 
 // MARK: - ViewModel
 class TasksViewModel: ObservableObject {
-    @Published var tasks: [Task] = [
-        Task(icon: "🏃", title: "晨跑 30 分钟", subtitle: "在早上9点前完成", reward: 2, isCompleted: true),
-        Task(icon: "🐱", title: "遛猫 20 分钟", subtitle: "带小橘去公园散步", reward: 3, isCompleted: false),
-        Task(icon: "💧", title: "喝水 8 杯", subtitle: "每2小时喝一杯水", reward: 1, isCompleted: false),
-        Task(icon: "🧘", title: "拉伸 15 分钟", subtitle: "运动后做拉伸放松", reward: 2, isCompleted: false),
-        Task(icon: "🌙", title: "晚间散步", subtitle: "晚饭后步行1公里", reward: 2, isCompleted: false)
+    @Published var tasks: [DailyTask] = [
+        DailyTask(icon: "🏃", title: "晨跑 30 分钟", subtitle: "在早上9点前完成", reward: 2, isCompleted: true),
+        DailyTask(icon: "🐱", title: "遛猫 20 分钟", subtitle: "带小橘去公园散步", reward: 3, isCompleted: false),
+        DailyTask(icon: "💧", title: "喝水 8 杯", subtitle: "每2小时喝一杯水", reward: 1, isCompleted: false),
+        DailyTask(icon: "🧘", title: "拉伸 15 分钟", subtitle: "运动后做拉伸放松", reward: 2, isCompleted: false),
+        DailyTask(icon: "🌙", title: "晚间散步", subtitle: "晚饭后步行1公里", reward: 2, isCompleted: false)
     ]
     
     var completedCount: Int {
@@ -289,7 +289,7 @@ class TasksViewModel: ObservableObject {
         completedCount == tasks.count
     }
     
-    func toggleTask(_ task: Task) {
+    func toggleTask(_ task: DailyTask) {
         if let index = tasks.firstIndex(where: { $0.id == task.id }) {
             withAnimation(.spring(response: 0.4, dampingFraction: 0.7)) {
                 tasks[index].isCompleted.toggle()

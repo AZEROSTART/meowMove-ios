@@ -162,6 +162,43 @@ class HealthKitManager: ObservableObject {
         fetchWeeklyDistance()
     }
 
+    // 将今日 HealthKit 数据同步到后端（幂等：date 级别 device_activity_id 去重）
+    func syncTodayToBackend() async {
+        guard AuthManager.shared.isLoggedIn else { return }
+        let dateStr = {
+            let f = DateFormatter()
+            f.dateFormat = "yyyy-MM-dd"
+            return f.string(from: Date())
+        }()
+        let nowISO = ISO8601DateFormatter().string(from: Date())
+        var records: [ActivityRecordInput] = []
+        if todaySteps > 0 {
+            records.append(ActivityRecordInput(
+                source: "healthkit",
+                activityType: "steps",
+                value: Double(todaySteps),
+                deviceActivityId: "HK-steps-\(dateStr)",
+                occurredAt: nowISO
+            ))
+        }
+        if todayExerciseMinutes > 0 {
+            records.append(ActivityRecordInput(
+                source: "healthkit",
+                activityType: "active_minutes",
+                value: Double(todayExerciseMinutes),
+                deviceActivityId: "HK-active-\(dateStr)",
+                occurredAt: nowISO
+            ))
+        }
+        guard !records.isEmpty else { return }
+        do {
+            _ = try await ActivityService.upload(records)
+        } catch {
+            // 静默失败：联调时可查看后台日志
+            print("[HealthKit sync] \(error)")
+        }
+    }
+
     // MARK: - 今日
 
     private func fetchTodaySteps() {

@@ -8,18 +8,31 @@ import Combine
 
 struct HomeView: View {
     @StateObject private var viewModel = HomeViewModel()
-    
+    @EnvironmentObject private var authManager: AuthManager
+
     var body: some View {
         ScrollView(showsIndicators: false) {
             VStack(alignment: .leading, spacing: 24) {
                 // 顶部问候
-                VStack(alignment: .leading, spacing: 8) {
-                    Text("欢迎回来")
-                        .font(.system(size: 16))
-                        .foregroundColor(.gray)
-                    
-                    Text("你好，喵主人 👋")
-                        .font(.system(size: 32, weight: .bold))
+                HStack(alignment: .top) {
+                    VStack(alignment: .leading, spacing: 8) {
+                        Text("欢迎回来")
+                            .font(.system(size: 16))
+                            .foregroundColor(.gray)
+
+                        Text("你好，\(authManager.currentUser?.displayName ?? "喵主人") 👋")
+                            .font(.system(size: 32, weight: .bold))
+                    }
+                    Spacer()
+                    Button {
+                        authManager.logout()
+                    } label: {
+                        Image(systemName: "rectangle.portrait.and.arrow.right")
+                            .font(.system(size: 18))
+                            .foregroundColor(.gray)
+                            .padding(10)
+                            .background(Circle().fill(Color.white.opacity(0.8)))
+                    }
                 }
                 .padding(.horizontal, 24)
                 .padding(.top, 20)
@@ -237,6 +250,7 @@ class HomeViewModel: ObservableObject {
     @Published var caloriesBurned = "--"
     @Published var exerciseTime = "--"
     @Published var cookiesEarned = "-- 🍪"
+    @Published var streakDays = 0
     let dailyTip = "饭后30分钟散步可以帮助消化，也是让小橘消耗精力的好时机！"
 
     init() {
@@ -253,13 +267,28 @@ class HomeViewModel: ObservableObject {
                 self.caloriesBurned = cal > 0 ? Self.format(cal) : "--"
                 let hours = Double(mins) / 60.0
                 self.exerciseTime = mins > 0 ? String(format: "%.1fh", hours) : "--"
-                // 每 500 kcal 得 1 块饼干
                 let cookies = cal / 500
                 self.cookiesEarned = cal > 0 ? "\(cookies) 🍪" : "-- 🍪"
             }
             .store(in: &cancellables)
 
         hk.requestAuthorization()
+
+        // 拉取后端汇总数据（如可用则覆盖 HealthKit 数据）
+        Task { await loadBackendData() }
+    }
+
+    func loadBackendData() async {
+        if let streak = try? await ProgressService.getStreak() {
+            streakDays = streak.current
+        }
+        if let summary = try? await ProgressService.getSummary() {
+            let m = summary.metrics
+            if Int(m.totalSteps) > 0  { weeklySteps  = Self.format(Int(m.totalSteps)) }
+            if Int(m.activeMinutes) > 0 {
+                exerciseTime = String(format: "%.1fh", m.activeMinutes / 60.0)
+            }
+        }
     }
 
     private static func format(_ n: Int) -> String {
