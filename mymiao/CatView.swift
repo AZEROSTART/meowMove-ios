@@ -11,6 +11,8 @@ import Combine
 
 struct CatView: View {
     @StateObject private var viewModel = CatViewModel()
+    @State private var showPetInteraction = false
+    @State private var showTransactions = false
     #if DEBUG
     @State private var showTestPanel = false
     #endif
@@ -103,13 +105,16 @@ struct CatView: View {
                             backgroundColor: Color(red: 0.93, green: 0.97, blue: 0.99)
                         )
                         
-                        StatCard(
-                            icon: "🐟",
-                            title: "小鱼干",
-                            value: "\(viewModel.todayRewards)",
-                            unit: " 枚",
-                            backgroundColor: Color(red: 0.99, green: 0.98, blue: 0.93)
-                        )
+                        Button { showTransactions = true } label: {
+                            StatCard(
+                                icon: "🐟",
+                                title: "小鱼干",
+                                value: "\(viewModel.todayRewards)",
+                                unit: " 枚",
+                                backgroundColor: Color(red: 0.99, green: 0.98, blue: 0.93)
+                            )
+                        }
+                        .buttonStyle(.plain)
                     }
                 }
                 .padding(.horizontal, 24)
@@ -121,7 +126,38 @@ struct CatView: View {
                     #if DEBUG
                     .onLongPressGesture { showTestPanel = true }
                     #endif
-                
+
+                // 猫咪互动按钮
+                HStack(spacing: 16) {
+                    // 饱食度指示
+                    VStack(alignment: .leading, spacing: 4) {
+                        HStack(spacing: 6) {
+                            Text("🍽️")
+                            Text("饱食度")
+                                .font(.system(size: 13))
+                                .foregroundColor(.secondary)
+                        }
+                        ProgressView(value: viewModel.petSatiety, total: 100)
+                            .tint(viewModel.petSatiety > 50 ? .green : viewModel.petSatiety > 20 ? .orange : .red)
+                            .scaleEffect(x: 1, y: 1.5)
+                    }
+                    .frame(maxWidth: .infinity)
+
+                    Button {
+                        Task { await viewModel.loadInventory() }
+                        showPetInteraction = true
+                    } label: {
+                        Label("喂猫 / 玩耍", systemImage: "heart.fill")
+                            .font(.system(size: 15, weight: .semibold))
+                            .foregroundColor(.white)
+                            .padding(.horizontal, 20)
+                            .padding(.vertical, 12)
+                            .background(Capsule().fill(Color.purple))
+                    }
+                }
+                .padding(.horizontal, 24)
+                .padding(.bottom, 4)
+
                 // 今日成就徽章
                 VStack(alignment: .leading, spacing: 16) {
                     HStack {
@@ -183,11 +219,165 @@ struct CatView: View {
                 .padding(.bottom, 100) // 为底部 tab bar 留空间
             }
         }
+        .sheet(isPresented: $showPetInteraction) {
+            PetInteractionSheet(viewModel: viewModel)
+        }
+        .sheet(isPresented: $showTransactions) {
+            WalletTransactionSheet()
+        }
         #if DEBUG
         .sheet(isPresented: $showTestPanel) {
             DebugHealthPanel()
         }
         #endif
+    }
+}
+
+// MARK: - 猫咪互动面板
+struct PetInteractionSheet: View {
+    @ObservedObject var viewModel: CatViewModel
+    @Environment(\.dismiss) private var dismiss
+
+    private var foods: [InventoryItem] {
+        viewModel.inventory.filter { item in
+            let sat = item.effects.satiety ?? 0
+            return sat > 0
+        }
+    }
+    private var toys: [InventoryItem] {
+        viewModel.inventory.filter { item in
+            let sat = item.effects.satiety ?? 0
+            let int = item.effects.intimacy ?? 0
+            return int > 0 && sat == 0
+        }
+    }
+
+    var body: some View {
+        NavigationStack {
+            Group {
+                if viewModel.inventory.isEmpty {
+                    emptyView
+                } else {
+                    inventoryList
+                }
+            }
+            .navigationTitle("喂猫 / 玩耍")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("关闭") { dismiss() }
+                }
+            }
+            .overlay {
+                if viewModel.isInteracting {
+                    ZStack {
+                        Color.black.opacity(0.25).ignoresSafeArea()
+                        ProgressView("互动中…")
+                            .padding(24)
+                            .background(RoundedRectangle(cornerRadius: 16).fill(.background))
+                    }
+                }
+            }
+        }
+    }
+
+    private var emptyView: some View {
+        VStack(spacing: 16) {
+            Text("🐟")
+                .font(.system(size: 64))
+            Text("背包里没有道具")
+                .font(.headline)
+            Text("先用小鱼干去商店购买猫粮或玩具吧")
+                .font(.subheadline)
+                .foregroundColor(.secondary)
+                .multilineTextAlignment(.center)
+                .padding(.horizontal, 32)
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+    }
+
+    private var inventoryList: some View {
+        List {
+            if !foods.isEmpty {
+                Section("🍚 猫粮（提升饱食度）") {
+                    ForEach(foods, id: \.itemKey) { item in
+                        itemRow(item, action: "喂食") {
+                            Task {
+                                await viewModel.feed(itemKey: item.itemKey)
+                                if viewModel.interactionError == nil { dismiss() }
+                            }
+                        }
+                    }
+                }
+            }
+            if !toys.isEmpty {
+                Section("🧶 玩具（提升亲密度）") {
+                    ForEach(toys, id: \.itemKey) { item in
+                        itemRow(item, action: "玩耍") {
+                            Task {
+                                await viewModel.play(itemKey: item.itemKey)
+                                if viewModel.interactionError == nil { dismiss() }
+                            }
+                        }
+                    }
+                }
+            }
+            if let err = viewModel.interactionError {
+                Section {
+                    Text(err)
+                        .foregroundColor(.red)
+                        .font(.subheadline)
+                }
+            }
+            // 猫咪当前状态
+            Section("小橘状态") {
+                HStack {
+                    Text("饱食度")
+                    Spacer()
+                    Text(String(format: "%.0f / 100", viewModel.petSatiety))
+                        .foregroundColor(.secondary)
+                }
+                HStack {
+                    Text("等级")
+                    Spacer()
+                    Text("Lv.\(viewModel.petLevel)")
+                        .foregroundColor(.purple)
+                        .fontWeight(.semibold)
+                }
+            }
+        }
+    }
+
+    private func itemRow(_ item: InventoryItem, action: String, onTap: @escaping () -> Void) -> some View {
+        HStack {
+            VStack(alignment: .leading, spacing: 4) {
+                Text(item.displayName)
+                    .font(.body)
+                HStack(spacing: 12) {
+                    if let sat = item.effects.satiety, sat > 0 {
+                        Text("饱食度 +\(Int(sat))")
+                            .font(.caption)
+                            .foregroundColor(.orange)
+                    }
+                    if let int = item.effects.intimacy, int > 0 {
+                        Text("亲密度 +\(Int(int))")
+                            .font(.caption)
+                            .foregroundColor(.pink)
+                    }
+                }
+            }
+            Spacer()
+            Text("×\(item.quantity)")
+                .font(.subheadline)
+                .foregroundColor(.secondary)
+            Button(action) {
+                onTap()
+            }
+            .buttonStyle(.borderedProminent)
+            .tint(.purple)
+            .disabled(viewModel.isInteracting)
+        }
+        .padding(.vertical, 4)
     }
 }
 
@@ -849,6 +1039,16 @@ class CatViewModel: ObservableObject {
             .sink { [weak self] _ in self?.updateAnimationState() }
             .store(in: &cancellables)
 
+        // HealthKit 数据稳定后上报后端（2s debounce，避免多次触发）
+        hk.$todaySteps
+            .combineLatest(hk.$todayExerciseMinutes)
+            .debounce(for: .seconds(2), scheduler: DispatchQueue.main)
+            .sink { steps, mins in
+                guard steps > 0 || mins > 0 else { return }
+                Task { await HealthKitManager.shared.syncTodayToBackend() }
+            }
+            .store(in: &cancellables)
+
         // 拉取后端数据
         Task { await loadBackendData() }
     }
@@ -857,7 +1057,7 @@ class CatViewModel: ObservableObject {
         if let streak = try? await ProgressService.getStreak() { streakDays = streak.current }
         if let wallet = try? await WalletService.getWallet()   { todayRewards = wallet.balance }
         if let pet    = try? await PetService.getPet()         { petLevel = pet.level; petSatiety = pet.satiety }
-        await hk.syncTodayToBackend()
+        await loadInventory()
     }
 
     private func updateAnimationState() {
@@ -874,10 +1074,153 @@ class CatViewModel: ObservableObject {
 
     @Published var animationState: CatAnimationState = .sleeping
 
+    // 库存与互动
+    @Published var inventory: [InventoryItem] = []
+    @Published var isInteracting = false
+    @Published var interactionError: String?
+
+    func loadInventory() async {
+        if let resp = try? await ShopService.getInventory() {
+            await MainActor.run { inventory = resp.inventory }
+        }
+    }
+
+    func feed(itemKey: String) async {
+        await interact(itemKey: itemKey, action: .feed)
+    }
+
+    func play(itemKey: String) async {
+        await interact(itemKey: itemKey, action: .play)
+    }
+
+    private enum InteractAction { case feed, play }
+
+    private func interact(itemKey: String, action: InteractAction) async {
+        await MainActor.run { isInteracting = true; interactionError = nil }
+        defer { Task { @MainActor in isInteracting = false } }
+        do {
+            let pet: APIPet = try await (action == .feed
+                ? PetService.feed(itemKey: itemKey)
+                : PetService.play(itemKey: itemKey))
+            await MainActor.run {
+                petLevel   = pet.level
+                petSatiety = pet.satiety
+            }
+        } catch let e as APIClientError {
+            await MainActor.run { interactionError = e.errorDescription }
+        } catch {
+            await MainActor.run { interactionError = error.localizedDescription }
+        }
+        // 刷新库存和钱包
+        await loadInventory()
+        if let wallet = try? await WalletService.getWallet() {
+            await MainActor.run { todayRewards = wallet.balance }
+        }
+    }
+
     private static func format(_ n: Int) -> String {
         let formatter = NumberFormatter()
         formatter.numberStyle = .decimal
         return formatter.string(from: NSNumber(value: n)) ?? "\(n)"
+    }
+}
+
+// MARK: - 小鱼干流水面板
+struct WalletTransactionSheet: View {
+    @Environment(\.dismiss) private var dismiss
+    @State private var transactions: [Transaction] = []
+    @State private var balance: Int = 0
+    @State private var isLoading = true
+
+    var body: some View {
+        NavigationStack {
+            Group {
+                if isLoading {
+                    ProgressView("加载中…")
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                } else if transactions.isEmpty {
+                    VStack(spacing: 16) {
+                        Text("🐟")
+                            .font(.system(size: 64))
+                        Text("还没有收支记录")
+                            .font(.headline)
+                        Text("完成运动后会自动获得小鱼干")
+                            .font(.subheadline)
+                            .foregroundColor(.secondary)
+                    }
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                } else {
+                    List {
+                        Section {
+                            HStack {
+                                Text("当前余额")
+                                    .font(.headline)
+                                Spacer()
+                                HStack(spacing: 4) {
+                                    Text("🐟")
+                                    Text("\(balance)")
+                                        .font(.headline)
+                                        .foregroundColor(.orange)
+                                }
+                            }
+                        }
+                        Section("收支明细") {
+                            ForEach(transactions, id: \.id) { tx in
+                                TransactionRow(tx: tx)
+                            }
+                        }
+                    }
+                }
+            }
+            .navigationTitle("小鱼干流水")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("关闭") { dismiss() }
+                }
+            }
+        }
+        .task { await loadData() }
+    }
+
+    private func loadData() async {
+        if let w = try? await WalletService.getWallet() { balance = w.balance }
+        if let t = try? await WalletService.getTransactions(limit: 50) { transactions = t.transactions }
+        isLoading = false
+    }
+}
+
+private struct TransactionRow: View {
+    let tx: Transaction
+
+    var body: some View {
+        HStack {
+            VStack(alignment: .leading, spacing: 4) {
+                Text(reasonText)
+                    .font(.subheadline)
+                    .fontWeight(.medium)
+                Text(tx.createdAt.prefix(10))
+                    .font(.caption)
+                    .foregroundColor(.secondary)
+            }
+            Spacer()
+            Text((tx.amount > 0 ? "+" : "") + "\(tx.amount)")
+                .font(.system(size: 16, weight: .semibold))
+                .foregroundColor(tx.amount > 0 ? .green : .red)
+        }
+        .padding(.vertical, 2)
+    }
+
+    private var reasonText: String {
+        switch tx.reason {
+        case "activity_reward":    return "🏃 运动奖励"
+        case "daily_goal_bonus":   return "🎯 每日目标达成"
+        default:
+            if tx.reason.hasPrefix("purchase_") {
+                return "🛍️ 购买道具"
+            }
+            return tx.reason
+        }
     }
 }
 

@@ -73,15 +73,26 @@ final class APIClient {
     }
 
     private func perform<T: Decodable>(_ request: URLRequest) async throws -> T {
-        let data: Data
-        let response: URLResponse
-        do {
-            (data, response) = try await session.data(for: request)
-        } catch {
-            throw APIClientError.networkError(error)
-        }
-
+        let (data, response) = try await execute(request)
         guard let http = response as? HTTPURLResponse else { throw APIClientError.noData }
+
+        // 401 时尝试刷新 Token，成功则用新 Token 重试一次
+        if http.statusCode == 401, request.value(forHTTPHeaderField: "Authorization") != nil {
+            do {
+                try await AuthManager.shared.refreshTokens()
+                // 用新 Token 重新构造请求
+                var retryReq = request
+                if let newToken = AuthManager.shared.accessToken {
+                    retryReq.setValue("Bearer \(newToken)", forHTTPHeaderField: "Authorization")
+                }
+                let (retryData, retryResp) = try await execute(retryReq)
+                guard let retryHttp = retryResp as? HTTPURLResponse else { throw APIClientError.noData }
+                if retryHttp.statusCode == 401 { throw APIClientError.unauthorized }
+                return try decodeOrThrow(retryData)
+            } catch is APIClientError {
+                throw APIClientError.unauthorized
+            }
+        }
 
         if http.statusCode == 401 { throw APIClientError.unauthorized }
 
@@ -90,6 +101,18 @@ final class APIClient {
             throw APIClientError.serverError(http.statusCode, msg)
         }
 
+        return try decodeOrThrow(data)
+    }
+
+    private func execute(_ request: URLRequest) async throws -> (Data, URLResponse) {
+        do {
+            return try await session.data(for: request)
+        } catch {
+            throw APIClientError.networkError(error)
+        }
+    }
+
+    private func decodeOrThrow<T: Decodable>(_ data: Data) throws -> T {
         do {
             return try JSONDecoder().decode(T.self, from: data)
         } catch {

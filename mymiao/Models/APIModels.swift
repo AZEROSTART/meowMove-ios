@@ -288,6 +288,39 @@ struct ProgressSummary: Codable {
     let metrics: ActivityMetrics
 }
 
+// MARK: - Tasks
+
+struct APITask: Codable {
+    let id: String
+    let key: String
+    let title: String
+    let subtitle: String
+    let icon: String
+    let reward: Int
+    let isCompleted: Bool
+    let completedAt: String?
+
+    enum CodingKeys: String, CodingKey {
+        case id, key, title, subtitle, icon, reward
+        case isCompleted = "is_completed"
+        case completedAt = "completed_at"
+    }
+}
+
+struct TaskListResponse: Codable {
+    let tasks: [APITask]
+}
+
+struct TaskCompleteResponse: Codable {
+    let task: APITask
+    let rewardEarned: Int
+
+    enum CodingKeys: String, CodingKey {
+        case task
+        case rewardEarned = "reward_earned"
+    }
+}
+
 // MARK: - Generic Error
 
 struct APIErrorResponse: Codable {

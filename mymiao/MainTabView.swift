@@ -31,8 +31,10 @@ struct TabContent: View {
                 HomeView()
             } else if selectedTab == 1 {
                 CatView()
-            } else {
+            } else if selectedTab == 2 {
                 TasksView()
+            } else {
+                ShopView()
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -75,6 +77,15 @@ struct CustomTabBar: View {
                 icon: "checkmark.square.fill",
                 title: "任务",
                 index: 2,
+                selectedTab: $selectedTab,
+                namespace: namespace
+            )
+
+            // 商店 Tab
+            TabBarButton(
+                icon: "cart.fill",
+                title: "商店",
+                index: 3,
                 selectedTab: $selectedTab,
                 namespace: namespace
             )

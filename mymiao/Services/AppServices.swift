@@ -59,6 +59,19 @@ enum ShopService {
     }
 }
 
+// MARK: - Tasks
+
+enum TaskService {
+    static func getTasks() async throws -> TaskListResponse {
+        try await APIClient.shared.get("/tasks")
+    }
+
+    static func completeTask(id: String) async throws -> TaskCompleteResponse {
+        struct Empty: Encodable {}
+        return try await APIClient.shared.post("/tasks/\(id)/complete", body: Empty())
+    }
+}
+
 // MARK: - Progress
 
 enum ProgressService {
