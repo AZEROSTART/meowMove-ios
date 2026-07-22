@@ -6,7 +6,6 @@
 //
 
 import SwiftUI
-import SceneKit
 import Combine
 
 struct CatView: View {
@@ -50,13 +49,6 @@ struct CatView: View {
                 }
                 .padding(.horizontal, 24)
                 .padding(.top, 20)
-                
-                // 猫咪饼干进度条
-                CookieProgressView(
-                    current: viewModel.cookiesEarned,
-                    total: viewModel.cookiesGoal
-                )
-                .padding(.horizontal, 24)
                 
                 // 六个数据卡片（左3右3）
                 HStack(spacing: 16) {
@@ -216,9 +208,10 @@ struct CatView: View {
                     .padding(.horizontal, -24)
                 }
                 .padding(.horizontal, 24)
-                .padding(.bottom, 100) // 为底部 tab bar 留空间
+                .padding(.bottom, 100) // 为底部 tab bar 不留空间
             }
         }
+        .task { await viewModel.loadBackendData() }
         .sheet(isPresented: $showPetInteraction) {
             PetInteractionSheet(viewModel: viewModel)
         }
@@ -465,52 +458,6 @@ struct DebugHealthPanel: View {
 }
 #endif
 
-// MARK: - 饼干进度视图
-struct CookieProgressView: View {
-    let current: Int
-    let total: Int
-    
-    var progress: Double {
-        Double(current) / Double(total)
-    }
-    
-    var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            HStack {
-                Text("猫咪饼干")
-                    .font(.system(size: 16, weight: .semibold))
-                
-                Spacer()
-                
-                Text("\(current) / \(total) 今日")
-                    .font(.system(size: 14))
-                    .foregroundColor(.orange)
-            }
-            
-            // 饼干圆圈显示
-            HStack(spacing: 12) {
-                ForEach(0..<total, id: \.self) { index in
-                    ZStack {
-                        Circle()
-                            .fill(index < current ? Color.orange : Color.gray.opacity(0.2))
-                            .frame(width: 50, height: 50)
-                        
-                        Text("🍪")
-                            .font(.system(size: 24))
-                            .opacity(index < current ? 1 : 0.3)
-                    }
-                }
-            }
-        }
-        .padding(20)
-        .background(
-            RoundedRectangle(cornerRadius: 20)
-                .fill(Color(red: 0.99, green: 0.98, blue: 0.93))
-                .shadow(color: .black.opacity(0.05), radius: 10)
-        )
-    }
-}
-
 // MARK: - 数据卡片
 struct StatCard: View {
     let icon: String
@@ -565,6 +512,17 @@ struct CatAnimationView: View {
     @State private var zzzOffset2: CGFloat = 0
     @State private var zzzOffset3: CGFloat = 0
     @State private var zzzRunning = false
+    @State private var isBreathing = false
+    @State private var particlesAreFloating = false
+
+    private var accentColor: Color {
+        switch state {
+        case .sleeping: return .indigo
+        case .awake: return .orange
+        case .excited: return .purple
+        case .celebrating: return .pink
+        }
+    }
 
     private var stateLabelText: String {
         switch state {
@@ -586,8 +544,30 @@ struct CatAnimationView: View {
 
     var body: some View {
         ZStack(alignment: .topTrailing) {
-            Cat3DSceneView(state: state)
+            // 柔和的舞台光。
+            RoundedRectangle(cornerRadius: 32, style: .continuous)
+                .fill(
+                    LinearGradient(
+                        colors: [accentColor.opacity(0.16), Color.white.opacity(0.01)],
+                        startPoint: .topLeading,
+                        endPoint: .bottomTrailing
+                    )
+                )
+
+            Circle()
+                .fill(accentColor.opacity(0.15))
+                .frame(width: 150, height: 150)
+                .blur(radius: 16)
+                .scaleEffect(isBreathing ? 1.12 : 0.92)
+                .offset(y: 18)
+
+            SwiftUICatView(state: state)
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
+
+            if state == .excited || state == .celebrating {
+                CatCelebrationParticles(color: accentColor, isFloating: particlesAreFloating)
+                    .allowsHitTesting(false)
+            }
 
             // 状态标签（左上角）
             Text(stateLabelText)
@@ -624,7 +604,15 @@ struct CatAnimationView: View {
                 .transition(.opacity)
             }
         }
-        .onAppear { startZzz() }
+        .onAppear {
+            startZzz()
+            withAnimation(.easeInOut(duration: 1.5).repeatForever(autoreverses: true)) {
+                isBreathing = true
+            }
+            withAnimation(.easeInOut(duration: 1.1).repeatForever(autoreverses: true)) {
+                particlesAreFloating = true
+            }
+        }
         .onChange(of: state) { _, newState in
             if newState != .sleeping {
                 zzzRunning = false
@@ -663,292 +651,217 @@ struct CatAnimationView: View {
     }
 }
 
-// MARK: - SceneKit 3D 猫咪视图
-struct Cat3DSceneView: UIViewRepresentable {
+// MARK: - 纯 SwiftUI 小猫
+// 使用基础形状绘制，所有动作均由 SwiftUI 的状态动画驱动，不依赖 USDZ 或 RealityKit。
+private struct SwiftUICatView: View {
     let state: CatAnimationState
 
-    func makeCoordinator() -> Coordinator { Coordinator() }
+    @State private var isMoving = false
+    @State private var eyesClosed = false
 
-    func makeUIView(context: Context) -> SCNView {
-        let scnView = SCNView()
-        scnView.backgroundColor = .clear
-        scnView.autoenablesDefaultLighting = false
-        scnView.allowsCameraControl = true
-        scnView.antialiasingMode = .multisampling4X
-        scnView.scene = context.coordinator.buildScene()
-        context.coordinator.applyState(state)
-        return scnView
+    private let orange = Color(red: 0.95, green: 0.55, blue: 0.22)
+    private let apricot = Color(red: 1.00, green: 0.73, blue: 0.39)
+    private let cream = Color(red: 1.00, green: 0.91, blue: 0.75)
+    private let ink = Color(red: 0.22, green: 0.13, blue: 0.12)
+
+    private var isSleeping: Bool { state == .sleeping }
+    private var bounce: CGFloat { state == .celebrating ? (isMoving ? -24 : 4) : state == .excited ? (isMoving ? -12 : 3) : (isMoving ? -3 : 3) }
+    private var tailRotation: Double { state == .excited || state == .celebrating ? (isMoving ? -30 : 28) : (isMoving ? -13 : 14) }
+    private var eyeHeight: CGFloat { isSleeping || eyesClosed ? 2 : 15 }
+
+    var body: some View {
+        ZStack {
+            // 柔软的地面阴影，令猫咪有被托住的感觉。
+            Ellipse()
+                .fill(orange.opacity(0.16))
+                .frame(width: 176, height: 28)
+                .blur(radius: 2)
+                .offset(y: 75)
+                .scaleEffect(state == .celebrating && isMoving ? 0.72 : 1)
+
+            // 带有浅色尾尖的蓬松尾巴。
+            ZStack(alignment: .trailing) {
+                Capsule().fill(LinearGradient(colors: [orange, apricot], startPoint: .leading, endPoint: .trailing))
+                Capsule().fill(cream).frame(width: 27, height: 29)
+            }
+            .frame(width: 96, height: 31)
+            .rotationEffect(.degrees(tailRotation), anchor: .leading)
+            .offset(x: 76, y: 28)
+
+            ZStack {
+                // 圆润身体、肚皮与橘色花纹。
+                Ellipse()
+                    .fill(LinearGradient(colors: [apricot, orange], startPoint: .top, endPoint: .bottom))
+                    .frame(width: 158, height: 118)
+                    .shadow(color: orange.opacity(0.22), radius: 10, y: 7)
+
+                Ellipse()
+                    .fill(cream)
+                    .frame(width: 78, height: 66)
+                    .offset(x: -6, y: 21)
+
+                HStack(spacing: 40) {
+                    paw.rotationEffect(.degrees(-5))
+                    paw.rotationEffect(.degrees(5))
+                }
+                .offset(y: 55)
+
+                VStack(spacing: 8) {
+                    stripe
+                    stripe.frame(width: 42)
+                    stripe.frame(width: 29)
+                }
+                .rotationEffect(.degrees(-28))
+                .offset(x: 52, y: 0)
+
+                // 头部采用更大的比例和无描边层次，避免生硬的图标感。
+                ZStack {
+                    CatEar()
+                        .fill(apricot)
+                        .frame(width: 53, height: 52)
+                        .offset(x: -44, y: -47)
+                    CatEar()
+                        .fill(apricot)
+                        .frame(width: 53, height: 52)
+                        .scaleEffect(x: -1, y: 1)
+                        .offset(x: 44, y: -47)
+
+                    CatEar().fill(Color(red: 0.96, green: 0.55, blue: 0.48)).frame(width: 25, height: 26).offset(x: -44, y: -39)
+                    CatEar().fill(Color(red: 0.96, green: 0.55, blue: 0.48)).frame(width: 25, height: 26).scaleEffect(x: -1, y: 1).offset(x: 44, y: -39)
+
+                    Circle()
+                        .fill(LinearGradient(colors: [apricot, orange], startPoint: .topLeading, endPoint: .bottomTrailing))
+                        .frame(width: 120, height: 108)
+
+                    HStack(spacing: 28) {
+                        RoundedRectangle(cornerRadius: 8)
+                            .fill(ink).frame(width: 12, height: eyeHeight)
+                        RoundedRectangle(cornerRadius: 8)
+                            .fill(ink).frame(width: 12, height: eyeHeight)
+                    }
+                    .offset(y: -5)
+
+                    HStack(spacing: 26) {
+                        Circle().fill(Color(red: 0.97, green: 0.45, blue: 0.40).opacity(0.36)).frame(width: 18, height: 10)
+                        Circle().fill(Color(red: 0.97, green: 0.45, blue: 0.40).opacity(0.36)).frame(width: 18, height: 10)
+                    }.offset(y: 17)
+
+                    Circle().fill(Color(red: 0.92, green: 0.36, blue: 0.43)).frame(width: 11, height: 8).offset(y: 14)
+                    Capsule().fill(ink).frame(width: 2, height: 9).offset(y: 22)
+
+                    HStack(spacing: 0) {
+                        whiskers.flipIfNeeded(true)
+                        whiskers
+                    }
+                    .offset(y: 19)
+
+                    HStack(spacing: 5) { stripe.frame(width: 18); stripe.frame(width: 18); stripe.frame(width: 18) }
+                        .offset(y: -43)
+                }
+                .offset(x: -17, y: -53)
+            }
+            .offset(y: bounce)
+            .rotationEffect(.degrees(isSleeping ? -9 : 0))
+            .scaleEffect(state == .excited && isMoving ? 1.035 : 1)
+        }
+        .onAppear {
+            withAnimation(animation) { isMoving = true }
+            startBlinkLoop()
+        }
+        .onChange(of: state) { _, _ in
+            isMoving = false
+            withAnimation(animation) { isMoving = true }
+        }
     }
 
-    func updateUIView(_ uiView: SCNView, context: Context) {
-        context.coordinator.applyState(state)
+    private var paw: some View {
+        RoundedRectangle(cornerRadius: 15)
+            .fill(apricot)
+            .frame(width: 43, height: 30)
+            .overlay(Circle().fill(orange.opacity(0.32)).frame(width: 10, height: 7).offset(y: 4))
     }
 
-    // MARK: Coordinator（持有节点引用，切换动画）
-    class Coordinator {
-        var catGroup: SCNNode?
-        var headNode: SCNNode?
-        var earLNode: SCNNode?
-        var earRNode: SCNNode?
-        var tailRootNode: SCNNode?   // 尾巴根节点（整体摆动）
+    private var whiskers: some View {
+        VStack(spacing: 6) {
+            Capsule().frame(width: 31, height: 1).rotationEffect(.degrees(-9))
+            Capsule().frame(width: 31, height: 1)
+            Capsule().frame(width: 31, height: 1).rotationEffect(.degrees(9))
+        }
+        .foregroundColor(ink.opacity(0.65))
+        .offset(x: 42)
+    }
 
-        private var currentState: CatAnimationState?
+    private var stripe: some View {
+        Capsule().fill(Color(red: 0.80, green: 0.35, blue: 0.13).opacity(0.52)).frame(width: 54, height: 6)
+    }
 
-        func applyState(_ state: CatAnimationState) {
-            guard state != currentState else { return }
-            currentState = state
+    private var animation: Animation {
+        switch state {
+        case .sleeping: return .easeInOut(duration: 1.8).repeatForever(autoreverses: true)
+        case .awake: return .easeInOut(duration: 1.1).repeatForever(autoreverses: true)
+        case .excited: return .spring(response: 0.38, dampingFraction: 0.45).repeatForever(autoreverses: true)
+        case .celebrating: return .spring(response: 0.48, dampingFraction: 0.48).repeatForever(autoreverses: true)
+        }
+    }
 
-            guard let catGroup, let headNode, let earLNode, let earRNode, let tailRootNode else { return }
-
-            // 停止所有节点上除基础外的动作
-            [catGroup, headNode, earLNode, earRNode, tailRootNode].forEach {
-                $0.removeAllActions()
-            }
-
-            switch state {
-            case .sleeping:
-                applySleeping(catGroup: catGroup, tail: tailRootNode)
-
-            case .awake:
-                applyAwake(catGroup: catGroup, head: headNode, earL: earLNode, earR: earRNode, tail: tailRootNode)
-
-            case .excited:
-                applyExcited(catGroup: catGroup, head: headNode, earL: earLNode, earR: earRNode, tail: tailRootNode)
-
-            case .celebrating:
-                applyCelebrating(catGroup: catGroup, head: headNode, earL: earLNode, earR: earRNode, tail: tailRootNode)
+    private func startBlinkLoop() {
+        DispatchQueue.main.asyncAfter(deadline: .now() + 2.8) {
+            withAnimation(.easeInOut(duration: 0.12)) { eyesClosed = true }
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.16) {
+                withAnimation(.easeInOut(duration: 0.14)) { eyesClosed = false }
+                startBlinkLoop()
             }
         }
+    }
+}
 
-        // 😴 沉睡：慢呼吸 + 慢旋转
-        private func applySleeping(catGroup: SCNNode, tail: SCNNode) {
-            let breathIn  = ease(SCNAction.scale(to: 1.04, duration: 2.0))
-            let breathOut = ease(SCNAction.scale(to: 0.97, duration: 2.0))
-            catGroup.runAction(.repeatForever(.sequence([breathIn, breathOut])), forKey: "breathe")
-
-            let rotate = SCNAction.rotateBy(x: 0, y: .pi * 2, z: 0, duration: 14)
-            catGroup.runAction(.repeatForever(rotate), forKey: "rotate")
+private struct CatEar: Shape {
+    func path(in rect: CGRect) -> Path {
+        Path { path in
+            path.move(to: CGPoint(x: rect.minX, y: rect.maxY))
+            path.addLine(to: CGPoint(x: rect.midX, y: rect.minY))
+            path.addLine(to: CGPoint(x: rect.maxX, y: rect.maxY))
+            path.closeSubpath()
         }
+    }
+}
 
-        // 🐱 清醒：正常呼吸 + 耳朵抖动 + 尾巴慢摆
-        private func applyAwake(catGroup: SCNNode, head: SCNNode, earL: SCNNode, earR: SCNNode, tail: SCNNode) {
-            // 呼吸略快
-            let breathIn  = ease(SCNAction.scale(to: 1.03, duration: 1.4))
-            let breathOut = ease(SCNAction.scale(to: 0.98, duration: 1.4))
-            catGroup.runAction(.repeatForever(.sequence([breathIn, breathOut])), forKey: "breathe")
-
-            let rotate = SCNAction.rotateBy(x: 0, y: .pi * 2, z: 0, duration: 10)
-            catGroup.runAction(.repeatForever(rotate), forKey: "rotate")
-
-            // 耳朵周期性小抖动
-            earTwitch(earL, direction: 1)
-            earTwitch(earR, direction: -1)
-
-            // 尾巴慢摆（绕 z 轴）
-            tailWag(tail, angle: 0.15, duration: 1.2)
+private extension View {
+    @ViewBuilder
+    func flipIfNeeded(_ isFlipped: Bool) -> some View {
+        if isFlipped {
+            scaleEffect(x: -1, y: 1)
+        } else {
+            self
         }
+    }
+}
 
-        // 🏃 兴奋：快速呼吸 + 头上下点动 + 尾巴快摆 + 耳朵大幅抖动
-        private func applyExcited(catGroup: SCNNode, head: SCNNode, earL: SCNNode, earR: SCNNode, tail: SCNNode) {
-            let breathIn  = ease(SCNAction.scale(to: 1.06, duration: 0.7))
-            let breathOut = ease(SCNAction.scale(to: 0.96, duration: 0.7))
-            catGroup.runAction(.repeatForever(.sequence([breathIn, breathOut])), forKey: "breathe")
+// MARK: - 活力粒子
+private struct CatCelebrationParticles: View {
+    let color: Color
+    let isFloating: Bool
 
-            let rotate = SCNAction.rotateBy(x: 0, y: .pi * 2, z: 0, duration: 6)
-            catGroup.runAction(.repeatForever(rotate), forKey: "rotate")
-
-            // 头上下点
-            let bobUp   = ease(SCNAction.moveBy(x: 0, y: 0.04, z: 0, duration: 0.35))
-            let bobDown = ease(SCNAction.moveBy(x: 0, y: -0.04, z: 0, duration: 0.35))
-            head.runAction(.repeatForever(.sequence([bobUp, bobDown])), forKey: "bob")
-
-            // 耳朵大幅抖动
-            earTwitch(earL, direction: 1, angle: 0.25, period: 0.6)
-            earTwitch(earR, direction: -1, angle: 0.25, period: 0.6)
-
-            // 尾巴快摆
-            tailWag(tail, angle: 0.30, duration: 0.5)
-        }
-
-        // 🎉 庆祝：跳跃 + 超快旋转 + 耳朵大幅抖 + 尾巴疯摆
-        private func applyCelebrating(catGroup: SCNNode, head: SCNNode, earL: SCNNode, earR: SCNNode, tail: SCNNode) {
-            // 跳跃
-            let jumpUp   = ease(SCNAction.moveBy(x: 0, y: 0.18, z: 0, duration: 0.3))
-            let jumpDown = ease(SCNAction.moveBy(x: 0, y: -0.18, z: 0, duration: 0.3))
-            let pause    = SCNAction.wait(duration: 0.4)
-            catGroup.runAction(.repeatForever(.sequence([jumpUp, jumpDown, pause])), forKey: "jump")
-
-            // 快速旋转
-            let rotate = SCNAction.rotateBy(x: 0, y: .pi * 2, z: 0, duration: 2.5)
-            catGroup.runAction(.repeatForever(rotate), forKey: "rotate")
-
-            // 耳朵疯抖
-            earTwitch(earL, direction: 1, angle: 0.35, period: 0.4)
-            earTwitch(earR, direction: -1, angle: 0.35, period: 0.4)
-
-            // 尾巴疯摆
-            tailWag(tail, angle: 0.45, duration: 0.3)
-        }
-
-        // 耳朵抖动 helper
-        private func earTwitch(_ node: SCNNode, direction: Float, angle: Float = 0.15, period: Double = 1.2) {
-            let tilt  = SCNAction.rotateBy(x: 0, y: 0, z: CGFloat(angle * direction), duration: period * 0.3)
-            let back  = SCNAction.rotateBy(x: 0, y: 0, z: CGFloat(-angle * direction), duration: period * 0.3)
-            let wait  = SCNAction.wait(duration: period * 0.4)
-            node.runAction(.repeatForever(.sequence([tilt, back, wait])), forKey: "twitch")
-        }
-
-        // 尾巴摆动 helper
-        private func tailWag(_ node: SCNNode, angle: Float, duration: Double) {
-            let wagA = ease(SCNAction.rotateBy(x: 0, y: 0, z: CGFloat(angle), duration: duration))
-            let wagB = ease(SCNAction.rotateBy(x: 0, y: 0, z: CGFloat(-angle * 2), duration: duration))
-            let wagC = ease(SCNAction.rotateBy(x: 0, y: 0, z: CGFloat(angle), duration: duration))
-            node.runAction(.repeatForever(.sequence([wagA, wagB, wagC])), forKey: "wag")
-        }
-
-        private func ease(_ action: SCNAction) -> SCNAction {
-            action.timingMode = .easeInEaseOut
-            return action
-        }
-
-        // MARK: - 建场景
-        func buildScene() -> SCNScene {
-            let scene = SCNScene()
-            let root = scene.rootNode
-
-            let furMaterial = mat(UIColor(red: 0.95, green: 0.60, blue: 0.25, alpha: 1))
-            let noseMaterial = mat(UIColor(red: 0.9, green: 0.45, blue: 0.55, alpha: 1))
-
-            // 身体
-            let bodyGeo = SCNSphere(radius: 0.38)
-            bodyGeo.firstMaterial = furMaterial
-            let body = SCNNode(geometry: bodyGeo)
-            body.scale = SCNVector3(1.45, 0.9, 1.0)
-            body.position = SCNVector3(0, -0.05, 0)
-
-            // 头
-            let headGeo = SCNSphere(radius: 0.28)
-            headGeo.firstMaterial = furMaterial
-            let head = SCNNode(geometry: headGeo)
-            head.position = SCNVector3(0.52, 0.18, 0)
-            headNode = head
-
-            // 耳朵左
-            let earL = pyramid(width: 0.13, height: 0.16, material: furMaterial)
-            earL.position = SCNVector3(0.56, 0.44, 0.10)
-            earL.eulerAngles = SCNVector3(0, 0, Float.pi * 0.08)
-            earLNode = earL
-            let earLInner = pyramid(width: 0.07, height: 0.10, material: noseMaterial)
-            earLInner.position = SCNVector3(0, 0, 0.001)
-
-            // 耳朵右
-            let earR = pyramid(width: 0.13, height: 0.16, material: furMaterial)
-            earR.position = SCNVector3(0.56, 0.44, -0.10)
-            earR.eulerAngles = SCNVector3(0, 0, -Float.pi * 0.08)
-            earRNode = earR
-            let earRInner = pyramid(width: 0.07, height: 0.10, material: noseMaterial)
-            earRInner.position = SCNVector3(0, 0, -0.001)
-
-            // 眼睛（扁球 = 闭眼）
-            let eyeGeo = SCNSphere(radius: 0.045)
-            eyeGeo.firstMaterial = mat(UIColor(white: 0.1, alpha: 1))
-            let eyeL = SCNNode(geometry: eyeGeo)
-            eyeL.position = SCNVector3(0.78, 0.22, 0.11)
-            eyeL.scale = SCNVector3(1, 0.35, 1)
-            let eyeR = SCNNode(geometry: eyeGeo.copy() as! SCNSphere)
-            eyeR.position = SCNVector3(0.78, 0.22, -0.11)
-            eyeR.scale = SCNVector3(1, 0.35, 1)
-
-            // 鼻子
-            let noseGeo = SCNSphere(radius: 0.028)
-            noseGeo.firstMaterial = noseMaterial
-            let nose = SCNNode(geometry: noseGeo)
-            nose.position = SCNVector3(0.82, 0.15, 0)
-
-            // 尾巴根节点（用于整体摆动）
-            let tailRoot = SCNNode()
-            tailRoot.position = SCNVector3(-0.35, -0.25, 0)
-            tailRootNode = tailRoot
-
-            let tailDefs: [(SCNVector3, SCNVector3, Float)] = [
-                (SCNVector3(0, 0, 0),          SCNVector3(0, 0, Float.pi * 0.35), 0.10),
-                (SCNVector3(-0.17, 0.17, 0),   SCNVector3(0, 0, Float.pi * 0.55), 0.09),
-                (SCNVector3(-0.23, 0.39, 0),   SCNVector3(0, 0, Float.pi * 0.70), 0.08),
-                (SCNVector3(-0.15, 0.57, 0),   SCNVector3(0, 0, Float.pi * 0.85), 0.07),
-            ]
-            for (pos, rot, r) in tailDefs {
-                let geo = SCNCylinder(radius: CGFloat(r), height: 0.20)
-                geo.firstMaterial = furMaterial
-                let seg = SCNNode(geometry: geo)
-                seg.position = pos
-                seg.eulerAngles = rot
-                tailRoot.addChildNode(seg)
+    var body: some View {
+        GeometryReader { proxy in
+            Group {
+                particle("heart.fill", x: 0.18, y: 0.60, delay: 0.0, size: 16)
+                particle("sparkles", x: 0.78, y: 0.42, delay: 0.2, size: 19)
+                particle("heart.fill", x: 0.72, y: 0.78, delay: 0.35, size: 13)
+                particle("star.fill", x: 0.30, y: 0.30, delay: 0.15, size: 11)
             }
-            let tipGeo = SCNSphere(radius: 0.09)
-            tipGeo.firstMaterial = mat(UIColor(white: 0.98, alpha: 1))
-            let tip = SCNNode(geometry: tipGeo)
-            tip.position = SCNVector3(-0.09, 0.69, 0)
-            tailRoot.addChildNode(tip)
-
-            // 前爪
-            let pawGeo = SCNSphere(radius: 0.10)
-            pawGeo.firstMaterial = furMaterial
-            let pawL = SCNNode(geometry: pawGeo)
-            pawL.position = SCNVector3(0.50, -0.35, 0.18)
-            pawL.scale = SCNVector3(1.3, 0.6, 1)
-            let pawR = pawL.clone()
-            pawR.position = SCNVector3(0.50, -0.35, -0.18)
-
-            // 组装 catGroup
-            let group = SCNNode()
-            group.eulerAngles = SCNVector3(-0.15, -0.3, 0.12)
-            [body, head, earL, earLInner, earR, earRInner,
-             eyeL, eyeR, nose, tailRoot, pawL, pawR].forEach { group.addChildNode($0) }
-            root.addChildNode(group)
-            catGroup = group
-
-            // 灯光
-            let mainLight = SCNLight()
-            mainLight.type = .directional; mainLight.intensity = 1200
-            mainLight.castsShadow = true
-            let lightNode = SCNNode(); lightNode.light = mainLight
-            lightNode.eulerAngles = SCNVector3(-Float.pi / 4, Float.pi / 6, 0)
-            root.addChildNode(lightNode)
-
-            let fillLight = SCNLight()
-            fillLight.type = .omni; fillLight.intensity = 400
-            fillLight.color = UIColor(red: 0.9, green: 0.85, blue: 1.0, alpha: 1)
-            let fillNode = SCNNode(); fillNode.light = fillLight
-            fillNode.position = SCNVector3(-2, 1, 2)
-            root.addChildNode(fillNode)
-
-            let ambient = SCNLight()
-            ambient.type = .ambient; ambient.intensity = 200
-            let ambientNode = SCNNode(); ambientNode.light = ambient
-            root.addChildNode(ambientNode)
-
-            // 相机
-            let camera = SCNCamera(); camera.fieldOfView = 45
-            let camNode = SCNNode(); camNode.camera = camera
-            camNode.position = SCNVector3(0, 0, 2.8)
-            root.addChildNode(camNode)
-
-            return scene
+            .position(x: proxy.size.width / 2, y: proxy.size.height / 2)
         }
+    }
 
-        private func mat(_ color: UIColor) -> SCNMaterial {
-            let m = SCNMaterial()
-            m.diffuse.contents = color
-            m.roughness.contents = 0.8
-            m.lightingModel = .physicallyBased
-            return m
-        }
-
-        private func pyramid(width: CGFloat, height: CGFloat, material: SCNMaterial) -> SCNNode {
-            let geo = SCNPyramid(width: width, height: height, length: width * 0.6)
-            geo.firstMaterial = material
-            return SCNNode(geometry: geo)
-        }
+    private func particle(_ symbol: String, x: CGFloat, y: CGFloat, delay: Double, size: CGFloat) -> some View {
+        Image(systemName: symbol)
+            .font(.system(size: size, weight: .semibold))
+            .foregroundStyle(color)
+            .opacity(isFloating ? 0.95 : 0.25)
+            .scaleEffect(isFloating ? 1.08 : 0.75)
+            .offset(x: (x - 0.5) * 220, y: (y - 0.5) * 180 + (isFloating ? -9 : 9))
+            .animation(.easeInOut(duration: 1.1).repeatForever(autoreverses: true).delay(delay), value: isFloating)
     }
 }
 
@@ -982,9 +895,6 @@ class CatViewModel: ObservableObject {
     private let hk = HealthKitManager.shared
     private var cancellables = Set<AnyCancellable>()
 
-    // 每日饼干目标：每 100 kcal 得 1 块，上限 5 块
-    @Published var cookiesEarned = 0
-    @Published var cookiesGoal = 5
     @Published var streakDays = 0
 
     @Published var steps = "--"
@@ -1004,12 +914,7 @@ class CatViewModel: ObservableObject {
 
         hk.$todayCalories
             .receive(on: DispatchQueue.main)
-            .sink { [weak self] v in
-                guard let self else { return }
-                self.calories = v > 0 ? "\(v)" : "--"
-                let cookies = min(v / 100, 5)
-                self.cookiesEarned = cookies
-            }
+            .sink { [weak self] v in self?.calories = v > 0 ? "\(v)" : "--" }
             .store(in: &cancellables)
 
         hk.$todayHeartRate
@@ -1034,11 +939,6 @@ class CatViewModel: ObservableObject {
             .sink { [weak self] _, _, _ in self?.updateAnimationState() }
             .store(in: &cancellables)
 
-        $cookiesEarned
-            .receive(on: DispatchQueue.main)
-            .sink { [weak self] _ in self?.updateAnimationState() }
-            .store(in: &cancellables)
-
         // HealthKit 数据稳定后上报后端（2s debounce，避免多次触发）
         hk.$todaySteps
             .combineLatest(hk.$todayExerciseMinutes)
@@ -1049,8 +949,6 @@ class CatViewModel: ObservableObject {
             }
             .store(in: &cancellables)
 
-        // 拉取后端数据
-        Task { await loadBackendData() }
     }
 
     func loadBackendData() async {
@@ -1061,9 +959,7 @@ class CatViewModel: ObservableObject {
     }
 
     private func updateAnimationState() {
-        if cookiesEarned >= cookiesGoal && cookiesGoal > 0 {
-            animationState = .celebrating
-        } else if hk.todayHeartRate > 100 || hk.todayExerciseMinutes > 0 {
+        if hk.todayHeartRate > 100 || hk.todayExerciseMinutes > 0 {
             animationState = .excited
         } else if hk.todaySteps > 0 {
             animationState = .awake

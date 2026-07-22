@@ -74,11 +74,11 @@ struct LoginView: View {
                 .font(.system(size: 22, weight: .bold))
                 .frame(maxWidth: .infinity, alignment: .leading)
 
-            LoginField(label: "昵称（可选）", placeholder: "例如：喵喵铲屎官", text: $displayName)
+            LoginField(label: "昵称（可选）", placeholder: "例如：喵喵铲屎官", text: $displayName, identifier: "login-display-name")
 
-            LoginField(label: "手机号", placeholder: "+86 开头", text: $phone, keyboardType: .phonePad)
+            LoginField(label: "手机号", placeholder: "+86 开头", text: $phone, keyboardType: .phonePad, identifier: "login-phone")
 
-            LoginButton(title: "获取验证码", loading: false, disabled: phone.count < 8) {
+            LoginButton(title: "获取验证码", loading: false, disabled: phone.count < 8, identifier: "login-request-otp") {
                 errorMsg  = nil
                 showOTP   = true
             }
@@ -102,9 +102,9 @@ struct LoginView: View {
                 .font(.system(size: 14))
                 .foregroundStyle(.secondary)
 
-            LoginField(label: "验证码", placeholder: "任意 6 位", text: $otpCode, keyboardType: .numberPad)
+            LoginField(label: "验证码", placeholder: "任意 6 位", text: $otpCode, keyboardType: .numberPad, identifier: "login-otp")
 
-            LoginButton(title: isLoading ? "登录中…" : "登录", loading: isLoading, disabled: isLoading || otpCode.isEmpty) {
+            LoginButton(title: isLoading ? "登录中…" : "登录", loading: isLoading, disabled: isLoading || otpCode.isEmpty, identifier: "login-submit") {
                 Task { await doLogin() }
             }
 
@@ -118,6 +118,7 @@ struct LoginView: View {
                     .foregroundStyle(.purple)
             }
             .frame(maxWidth: .infinity, alignment: .center)
+            .accessibilityIdentifier("login-edit-phone")
         }
     }
 
@@ -148,6 +149,7 @@ private struct LoginField: View {
     let placeholder: String
     @Binding var text: String
     var keyboardType: UIKeyboardType = .default
+    let identifier: String
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
@@ -156,6 +158,8 @@ private struct LoginField: View {
                 .foregroundStyle(.secondary)
             TextField(placeholder, text: $text)
                 .keyboardType(keyboardType)
+                .accessibilityIdentifier(identifier)
+                .accessibilityLabel(label)
                 .padding(14)
                 .background(
                     RoundedRectangle(cornerRadius: 12)
@@ -169,6 +173,7 @@ private struct LoginButton: View {
     let title: String
     let loading: Bool
     let disabled: Bool
+    let identifier: String
     let action: () -> Void
 
     var body: some View {
@@ -187,6 +192,8 @@ private struct LoginButton: View {
             )
         }
         .disabled(disabled)
+        .accessibilityIdentifier(identifier)
+        .accessibilityLabel(title)
     }
 }
 

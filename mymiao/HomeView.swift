@@ -73,12 +73,6 @@ struct HomeView: View {
                         backgroundColor: Color(red: 0.93, green: 0.99, blue: 0.95)
                     )
                     
-                    HomeStatCard(
-                        icon: "🍪",
-                        value: viewModel.cookiesEarned,
-                        label: "赚取饼干",
-                        backgroundColor: Color(red: 0.99, green: 0.98, blue: 0.93)
-                    )
                 }
                 .padding(.horizontal, 24)
                 
@@ -249,7 +243,6 @@ class HomeViewModel: ObservableObject {
     @Published var weeklySteps = "--"
     @Published var caloriesBurned = "--"
     @Published var exerciseTime = "--"
-    @Published var cookiesEarned = "-- 🍪"
     @Published var streakDays = 0
     let dailyTip = "饭后30分钟散步可以帮助消化，也是让小橘消耗精力的好时机！"
 
@@ -267,8 +260,6 @@ class HomeViewModel: ObservableObject {
                 self.caloriesBurned = cal > 0 ? Self.format(cal) : "--"
                 let hours = Double(mins) / 60.0
                 self.exerciseTime = mins > 0 ? String(format: "%.1fh", hours) : "--"
-                let cookies = cal / 500
-                self.cookiesEarned = cal > 0 ? "\(cookies) 🍪" : "-- 🍪"
             }
             .store(in: &cancellables)
 

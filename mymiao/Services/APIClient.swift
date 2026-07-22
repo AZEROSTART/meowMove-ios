@@ -58,7 +58,7 @@ final class APIClient {
 
     private func makeRequest<B: DataProtocol>(_ method: String, path: String, body: B?, requiresAuth: Bool) throws -> URLRequest {
         if !local {
-            baseURL = "http://192.168.1.14:8080/api/v1"
+            baseURL = "http://192.168.1.4:8080/api/v1"
         }
         
         guard let url = URL(string: baseURL + path) else { throw APIClientError.invalidURL }

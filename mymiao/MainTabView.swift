@@ -1,36 +1,34 @@
 //
 //  MainTabView.swift
-//  小橘 - 主 Tab 视图（家 | 🐱 | 任务）
+//  小橘 - 主 Tab 视图（家 |  | 任务｜商店）
 //
 
 import SwiftUI
 
 struct MainTabView: View {
-    @State private var selectedTab = 1 // 默认选中小橘（中间）
+    @State private var selectedTab = 0
     @Namespace private var animation
-    
+
     var body: some View {
         ZStack(alignment: .bottom) {
-            // Tab 内容
             TabContent(selectedTab: selectedTab)
-            
-            // 自定义 Tab Bar
             CustomTabBar(selectedTab: $selectedTab, namespace: animation)
         }
         .ignoresSafeArea(.keyboard)
+        .accessibilityIdentifier("main-tab-view")
     }
 }
 
 // MARK: - Tab 内容
 struct TabContent: View {
     let selectedTab: Int
-    
+
     var body: some View {
         ZStack {
             if selectedTab == 0 {
-                HomeView()
-            } else if selectedTab == 1 {
                 CatView()
+            } else if selectedTab == 1 {
+                HomeView()
             } else if selectedTab == 2 {
                 TasksView()
             } else {
@@ -57,10 +55,9 @@ struct TabContent: View {
 struct CustomTabBar: View {
     @Binding var selectedTab: Int
     let namespace: Namespace.ID
-    
+
     var body: some View {
         HStack(spacing: 0) {
-            // 家 Tab
             TabBarButton(
                 icon: "house.fill",
                 title: "家",
@@ -68,11 +65,9 @@ struct CustomTabBar: View {
                 selectedTab: $selectedTab,
                 namespace: namespace
             )
-            
-            // 小橘 Tab（中央凸起）
+
             CenterTabButton(selectedTab: $selectedTab)
-            
-            // 任务 Tab
+
             TabBarButton(
                 icon: "checkmark.square.fill",
                 title: "任务",
@@ -81,7 +76,6 @@ struct CustomTabBar: View {
                 namespace: namespace
             )
 
-            // 商店 Tab
             TabBarButton(
                 icon: "cart.fill",
                 title: "商店",
@@ -143,6 +137,8 @@ struct TabBarButton: View {
             }
             .frame(maxWidth: .infinity)
         }
+        .accessibilityIdentifier("tab-\(index)-\(title)")
+        .accessibilityLabel("切换到\(title)")
     }
 }
 
@@ -178,6 +174,8 @@ struct CenterTabButton: View {
             }
         }
         .frame(maxWidth: .infinity)
+        .accessibilityIdentifier("tab-1-cat-home")
+        .accessibilityLabel("切换到小猫主页")
     }
 }
 

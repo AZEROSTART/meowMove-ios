@@ -178,6 +178,8 @@ struct TaskRow: View {
         }
         .buttonStyle(TaskButtonStyle())
         .disabled(task.isCompleted || isSubmitting)
+        .accessibilityIdentifier("task-\(task.id)")
+        .accessibilityLabel("任务：\(task.title)")
     }
 }
 

@@ -1,0 +1,11 @@
+# Xcode build products and local derived data
+build/
+DerivedData/
+*.xcuserstate
+xcuserdata/
+
+# UI smoke-test evidence
+artifacts/
+
+# macOS
+.DS_Store
